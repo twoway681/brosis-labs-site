@@ -58,16 +58,25 @@
     queueProcess();
   }
 
-  var processTimer = null;
+  function processEmbeds() {
+    var api = window.instgrm && window.instgrm.Embeds;
+    if (api && typeof api.process === 'function') {
+      try { api.process(); } catch (e) { /* embed.js not ready yet */ }
+    }
+  }
+
+  // embed.js loads async and may initialise before or after our blockquotes exist,
+  // so keep asking it to process until every mounted cut has its iframe.
   function queueProcess() {
-    if (processTimer) return;
-    processTimer = setTimeout(function () {
-      processTimer = null;
-      var api = window.instgrm && window.instgrm.Embeds;
-      if (api && typeof api.process === 'function') {
-        try { api.process(); } catch (e) { /* embed.js not ready yet */ }
-      }
-    }, 150);
+    var tries = 0;
+    var tick = setInterval(function () {
+      tries++;
+      processEmbeds();
+      var pending = document.querySelectorAll('.cut[data-mounted]');
+      var done = document.querySelectorAll('.cut[data-mounted] iframe');
+      if (done.length >= pending.length || tries > 40) clearInterval(tick);
+    }, 500);
+    setTimeout(processEmbeds, 0);
   }
 
   function buildCards() {
@@ -145,8 +154,12 @@
       rest.forEach(function (c) { io.observe(c); });
     }
 
-    if (window.instgrm) queueProcess();
-    window.addEventListener('load', queueProcess);
+    queueProcess();
+    window.addEventListener('load', processEmbeds);
+    document.addEventListener('click', function once() {
+      processEmbeds();
+      document.removeEventListener('click', once);
+    }, { once: true });
 
     /* ---------- reveal ---------- */
     var targets = document.querySelectorAll('.sec-head, .card, .services li, .quotes blockquote, .ph-strip, .brief, .studio-text > p');
